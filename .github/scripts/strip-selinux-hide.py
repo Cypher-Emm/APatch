@@ -29,6 +29,7 @@ replace_once(
     '    log_boot("selinux_sepolicy_boot_init: %d\\n", selinux_sepolicy_boot_init());\n',
     "",
 )
+replace_once(p, "// int selinux_hide_init();\n", "")
 
 # Remove feature-specific post-fs-data handling, but preserve package config,
 # sucompat initialization, safe-mode handling, and AP KPM loading verbatim.
