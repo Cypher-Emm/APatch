@@ -235,12 +235,16 @@ fun downloadFileRetry(url: String, destFile: File, maxRetries: Int = 5) {
     }
 }
 
-registerDownloadTask(
-    taskName = "downloadKpimg",
-    srcUrl = "https://github.com/bmax121/KernelPatch/releases/download/$kernelPatchVersion/kpimg-android",
-    destPath = "${project.projectDir}/src/main/assets/kpimg",
-    project = project
-)
+// The APK must package the fork-built KernelPatch image with SELinux-hide
+// removed. Never silently fall back to the upstream prebuilt kpimg.
+tasks.register("verifyStrippedKpimg") {
+    doLast {
+        val image = File("${project.projectDir}/src/main/assets/kpimg")
+        require(image.isFile && image.length() > 0L) {
+            "Stripped kpimg is missing. Run scripts/build-kpimg.sh before building APatch."
+        }
+    }
+}
 
 registerDownloadTask(
     taskName = "downloadKptools",
@@ -294,7 +298,7 @@ tasks.register<Copy>("mergeScripts") {
 }
 
 tasks.getByName("preBuild").dependsOn(
-    "downloadKpimg",
+    "verifyStrippedKpimg",
     "downloadKptools",
     "downloadCompatKpatch",
     "downloadJailbreakKo",
