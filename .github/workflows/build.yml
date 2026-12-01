@@ -3,10 +3,12 @@ name: Build Manager
 on:
   push:
     tags: [ "*" ]
-    branches: [ "main" ]
+    branches: [ "main", "strip-selinux-hide" ]
     paths:
       - '.github/workflows/build.yml'
       - 'app/**'
+      - '.github/scripts/**'
+      - 'scripts/**'
       - 'apd/**'
       - 'build.gradle.kts'
       - 'gradle/libs.versions.toml'
@@ -69,6 +71,17 @@ jobs:
         with:
           workspaces: apd
           cache-targets: false
+
+      - name: Install KernelPatch cross compiler
+        run: |
+          curl -L --fail --retry 3 -o "$RUNNER_TEMP/arm-gnu-toolchain.tar.xz" https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/12.2.rel1/binrel/arm-gnu-toolchain-12.2.rel1-x86_64-aarch64-none-elf.tar.xz
+          mkdir -p "$RUNNER_TEMP/arm-gnu-toolchain"
+          tar -Jxf "$RUNNER_TEMP/arm-gnu-toolchain.tar.xz" -C "$RUNNER_TEMP/arm-gnu-toolchain" --strip-components=1
+
+      - name: Build SELinux-hide-free kpimg
+        run: |
+          export TARGET_COMPILE="$RUNNER_TEMP/arm-gnu-toolchain/bin/aarch64-none-elf-"
+          bash scripts/build-kpimg.sh
 
       - name: Build with Gradle
         run: |
