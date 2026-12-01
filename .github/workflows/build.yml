@@ -80,6 +80,14 @@ jobs:
           ./gradlew clean assembleDebug assembleRelease
           echo "BUILD_TOOL_VERSION=$(ls /usr/local/lib/android/sdk/build-tools/ | tail -n 1)" >> $GITHUB_ENV
 
+      - name: Upload unsigned debug APK
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: APatch-Debug-Unsigned
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
       - name: Sign Release (v2 only)
         id: sign_app
         if: ${{ env.SIGNING_KEY != '' }}

@@ -40,7 +40,6 @@ import androidx.compose.material.icons.rounded.Engineering
 import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material.icons.rounded.InvertColors
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Update
@@ -97,8 +96,6 @@ import me.bmax.apatch.ui.theme.AccentPresets
 import me.bmax.apatch.ui.theme.findAccentPreset
 import me.bmax.apatch.ui.theme.refreshTheme
 import me.bmax.apatch.util.getBugreportFile
-import me.bmax.apatch.util.getKernelVersionCode
-import me.bmax.apatch.util.isGkiKernel
 import me.bmax.apatch.util.isGlobalNamespaceEnabled
 import me.bmax.apatch.util.outputStream
 import me.bmax.apatch.util.rootShellForResult
@@ -321,59 +318,6 @@ fun SettingScreen() {
                         )
                         hasPrev = true
 
-                        val kernelVersion = remember { getKernelVersionCode() }
-                        val kernelSupported = (kernelVersion ?: 0) >= 419
-                        val isGki = remember { isGkiKernel() }
-                        var selinuxHideEnabled by rememberSaveable {
-                            mutableStateOf(prefs.getBoolean("selinux_hide_enabled", false))
-                        }
-                        val showSelinuxHideWarning = remember { mutableStateOf(false) }
-
-                        fun applySelinuxHide(enabled: Boolean) {
-                            scope.launch(Dispatchers.IO) {
-                                val command = if (enabled) {
-                                    "touch ${APApplication.SELINUX_HIDE_FILE}"
-                                } else {
-                                    "rm -f ${APApplication.SELINUX_HIDE_FILE}"
-                                }
-                                val result = rootShellForResult(command)
-                                Log.d("SelinuxHideToggle", "$command result: ${result.code}")
-                                if (result.isSuccess) {
-                                    prefs.edit { putBoolean("selinux_hide_enabled", enabled) }
-                                    selinuxHideEnabled = enabled
-                                }
-                            }
-                        }
-
-                        APDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        SwitchItem(
-                            icon = Icons.Rounded.Security,
-                            title = stringResource(id = R.string.settings_selinux_hide),
-                            summary = stringResource(id = R.string.settings_selinux_hide_summary),
-                            checked = selinuxHideEnabled,
-                            enabled = kernelSupported,
-                            onCheckedChange = { enabled ->
-                                if (enabled) {
-                                    val below510 = (kernelVersion ?: 0) < 510
-                                    if (below510 || !isGki) {
-                                        showSelinuxHideWarning.value = true
-                                    } else {
-                                        applySelinuxHide(true)
-                                    }
-                                } else {
-                                    applySelinuxHide(false)
-                                }
-                            }
-                        )
-
-                        if (showSelinuxHideWarning.value) {
-                            SelinuxHideWarningDialog(
-                                showDialog = showSelinuxHideWarning,
-                                kernelVersion = kernelVersion,
-                                isGki = isGki,
-                                onConfirm = { applySelinuxHide(true) },
-                            )
-                        }
                     }
 
                     if (aPatchReady) {
@@ -659,61 +603,6 @@ fun ResetSUPathDialog(showDialog: MutableState<Boolean>) {
     }
 }
 
-@Composable
-fun SelinuxHideWarningDialog(
-    showDialog: MutableState<Boolean>,
-    kernelVersion: Int?,
-    isGki: Boolean,
-    onConfirm: () -> Unit,
-) {
-    val colors = APatchTheme.colors
-    APDialog(onDismissRequest = { showDialog.value = false }) {
-        APText(
-            text = stringResource(id = R.string.settings_selinux_hide_warning_title),
-            style = APatchTheme.typography.titleLarge,
-            color = colors.warning,
-            modifier = Modifier.padding(bottom = 12.dp),
-        )
-        if ((kernelVersion ?: 0) < 510) {
-            APText(
-                text = stringResource(id = R.string.settings_selinux_hide_warning_below_5_10),
-                style = APatchTheme.typography.bodyMedium,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-        }
-        if (!isGki) {
-            APText(
-                text = stringResource(id = R.string.settings_selinux_hide_warning_non_gki),
-                style = APatchTheme.typography.bodyMedium,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(bottom = 14.dp),
-            )
-        }
-
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-        ) {
-            APButton(
-                onClick = { showDialog.value = false },
-                variant = APButtonVariant.Secondary,
-            ) {
-                APText(stringResource(id = android.R.string.cancel), style = APatchTheme.typography.labelLarge)
-            }
-            APButton(
-                onClick = {
-                    showDialog.value = false
-                    onConfirm()
-                },
-                variant = APButtonVariant.Primary,
-            ) {
-                APText(stringResource(id = android.R.string.ok), style = APatchTheme.typography.labelLarge)
-            }
-        }
-    }
-}
 
 @Composable
 fun LanguageDialog(showLanguageDialog: MutableState<Boolean>) {
