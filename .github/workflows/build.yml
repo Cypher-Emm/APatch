@@ -93,51 +93,83 @@ jobs:
           ./gradlew clean assembleDebug assembleRelease
           echo "BUILD_TOOL_VERSION=$(ls /usr/local/lib/android/sdk/build-tools/ | tail -n 1)" >> $GITHUB_ENV
 
-      - name: Upload unsigned debug APK
+
+      - name: Require signing secrets for manual release builds
         if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          APATCH_KEYSTORE_BASE64: ${{ secrets.APATCH_KEYSTORE_BASE64 }}
+          APATCH_KEYSTORE_PASSWORD: ${{ secrets.APATCH_KEYSTORE_PASSWORD }}
+          APATCH_KEY_ALIAS: ${{ secrets.APATCH_KEY_ALIAS }}
+          APATCH_KEY_PASSWORD: ${{ secrets.APATCH_KEY_PASSWORD }}
+        run: |
+          for name in APATCH_KEYSTORE_BASE64 APATCH_KEYSTORE_PASSWORD APATCH_KEY_ALIAS APATCH_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Sign Release APK with your keystore (v2 only)
+        id: sign_app
+        if: ${{ env.APATCH_KEYSTORE_BASE64 != '' }}
+        env:
+          APATCH_KEYSTORE_BASE64: ${{ secrets.APATCH_KEYSTORE_BASE64 }}
+          APATCH_KEYSTORE_PASSWORD: ${{ secrets.APATCH_KEYSTORE_PASSWORD }}
+          APATCH_KEY_ALIAS: ${{ secrets.APATCH_KEY_ALIAS }}
+          APATCH_KEY_PASSWORD: ${{ secrets.APATCH_KEY_PASSWORD }}
+          BUILD_TOOLS_VERSION: ${{ env.BUILD_TOOL_VERSION }}
+        run: |
+          set -euo pipefail
+          echo "$APATCH_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/apatch-release.jks"
+          export KEYSTORE_FILE="$RUNNER_TEMP/apatch-release.jks"
+          export KEY_STORE_PASSWORD="$APATCH_KEYSTORE_PASSWORD"
+          export KEY_ALIAS="$APATCH_KEY_ALIAS"
+          export KEY_PASSWORD="$APATCH_KEY_PASSWORD"
+          SIGNED="$(bash .github/scripts/sign_v2_only.sh app/build/outputs/apk/release)"
+          echo "signedReleaseFile=$SIGNED" >> "$GITHUB_OUTPUT"
+          echo "signedReleaseFiles=$SIGNED" >> "$GITHUB_OUTPUT"
+
+      - name: Verify signed release APK
+        if: ${{ steps.sign_app.outputs.signedReleaseFile != '' }}
+        env:
+          BUILD_TOOLS_VERSION: ${{ env.BUILD_TOOL_VERSION }}
+        run: |
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "${{ steps.sign_app.outputs.signedReleaseFile }}"
+
+      - name: Upload signed release APK
+        if: ${{ steps.sign_app.outputs.signedReleaseFile != '' }}
         uses: actions/upload-artifact@v7
         with:
-          name: APatch-Debug-Unsigned
-          path: app/build/outputs/apk/debug/*.apk
+          name: APatch-Release-Signed
+          path: ${{ steps.sign_app.outputs.signedReleaseFile }}
           if-no-files-found: error
 
-      - name: Sign Release (v2 only)
-        id: sign_app
-        if: ${{ env.SIGNING_KEY != '' }}
-        continue-on-error: true
-        env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          BUILD_TOOLS_VERSION: ${{ env.BUILD_TOOL_VERSION }}
-          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/apatch-signing.jks"
-          export KEYSTORE_FILE="$RUNNER_TEMP/apatch-signing.jks"
-          SIGNED=$(bash .github/scripts/sign_v2_only.sh app/build/outputs/apk/release | tail -n 1)
-          echo "signedReleaseFile=$SIGNED" >> "$GITHUB_OUTPUT"
-          echo "signedReleaseFile0=$SIGNED" >> "$GITHUB_OUTPUT"
-          echo "signedReleaseFiles=$SIGNED" >> "$GITHUB_OUTPUT"
-          echo "nofSignedReleaseFiles=1" >> "$GITHUB_OUTPUT"
-
-      - name: Sign Debug APK (v2 only)
+      - name: Sign Debug APK with your keystore (v2 only)
         id: sign_debug_app
-        if: ${{ env.SIGNING_KEY != '' }}
-        continue-on-error: true
+        if: ${{ env.APATCH_KEYSTORE_BASE64 != '' }}
         env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          APATCH_KEYSTORE_BASE64: ${{ secrets.APATCH_KEYSTORE_BASE64 }}
+          APATCH_KEYSTORE_PASSWORD: ${{ secrets.APATCH_KEYSTORE_PASSWORD }}
+          APATCH_KEY_ALIAS: ${{ secrets.APATCH_KEY_ALIAS }}
+          APATCH_KEY_PASSWORD: ${{ secrets.APATCH_KEY_PASSWORD }}
           BUILD_TOOLS_VERSION: ${{ env.BUILD_TOOL_VERSION }}
-          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/apatch-signing.jks"
-          export KEYSTORE_FILE="$RUNNER_TEMP/apatch-signing.jks"
-          SIGNED=$(bash .github/scripts/sign_v2_only.sh app/build/outputs/apk/debug | tail -n 1)
-          echo "signedReleaseFile=$SIGNED" >> "$GITHUB_OUTPUT"
-          echo "signedReleaseFile0=$SIGNED" >> "$GITHUB_OUTPUT"
-          echo "signedReleaseFiles=$SIGNED" >> "$GITHUB_OUTPUT"
-          echo "nofSignedReleaseFiles=1" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          echo "$APATCH_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/apatch-release.jks"
+          export KEYSTORE_FILE="$RUNNER_TEMP/apatch-release.jks"
+          export KEY_STORE_PASSWORD="$APATCH_KEYSTORE_PASSWORD"
+          export KEY_ALIAS="$APATCH_KEY_ALIAS"
+          export KEY_PASSWORD="$APATCH_KEY_PASSWORD"
+          SIGNED="$(bash .github/scripts/sign_v2_only.sh app/build/outputs/apk/debug)"
+          echo "signedDebugFile=$SIGNED" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed debug APK
+        if: ${{ steps.sign_debug_app.outputs.signedDebugFile != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: APatch-Debug-Signed
+          path: ${{ steps.sign_debug_app.outputs.signedDebugFile }}
+          if-no-files-found: error
 
       - name: Upload mappings
         uses: actions/upload-artifact@v7
@@ -147,8 +179,8 @@ jobs:
 
       - name: Upload build artifact1
         env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-        if: ${{ env.SIGNING_KEY != '' }}
+          APATCH_KEYSTORE_BASE64: ${{ secrets.APATCH_KEYSTORE_BASE64 }}
+        if: ${{ env.APATCH_KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: APatch-Release
@@ -157,8 +189,8 @@ jobs:
 
       - name: Upload build artifact2
         env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-        if: ${{ env.SIGNING_KEY != '' }}
+          SIGNING_KEY: ${{ secrets.APATCH_KEYSTORE_BASE64 }}
+        if: ${{ env.APATCH_KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: APatch-Debug
@@ -188,9 +220,8 @@ jobs:
 
       - name: Release apk
         env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-        if: ${{ env.SIGNING_KEY != '' && github.ref_type == 'tag' }}
-        continue-on-error: true
+          SIGNING_KEY: ${{ secrets.APATCH_KEYSTORE_BASE64 }}
+        if: ${{ env.APATCH_KEYSTORE_BASE64 != '' && github.ref_type == 'tag' }}
         uses: ncipollo/release-action@v1
         with:
           token: ${{ github.token }}
